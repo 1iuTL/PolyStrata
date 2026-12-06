@@ -1,0 +1,90 @@
+# Pre-baked Linux x64 CUDA 13.0.3 build image for PolyStrata release packaging.
+#
+# Solves three Ubuntu 22.04 host-build gaps:
+#   1. Guarantees compiled binaries import GLIBC <= 2.34 and GLIBCXX <= 3.4.30 (Ubuntu 22.04 / Debian 12+).
+#   2. Pre-installs GCC 12 (gcc-12/g++-12, matching released PolyStrata binaries) and CMake 3.31
+#      (Ubuntu 22.04 apt ships CMake 3.22, below PolyStrata's >= 3.24 floor).
+#   3. Pre-installs Ninja, ccache, binutils, patchelf, and GitHub CLI (gh) for direct release uploads.
+#
+# Build once on the Linux self-hosted runner:
+#   docker build -f Dockerfile.cuda13.0.3-ubuntu22.04 \
+#     -t polystrata-build:cuda13.0.3-ubuntu22.04 .
+
+FROM nvidia/cuda:13.0.3-devel-ubuntu22.04
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG CMAKE_VERSION=3.31.7
+# Pinned SHA-256 for CMAKE_VERSION=3.31.7; pass --build-arg CMAKE_SHA256="" when overriding CMAKE_VERSION
+# to verify against Kitware's official release manifest instead.
+ARG CMAKE_SHA256=14e15d0b445dbeac686acc13fe13b3135e8307f69ccf4c5c91403996ce5aa2d4
+ARG GH_VERSION=2.106.1
+# Pinned SHA-256 for GH_VERSION=2.106.1; pass --build-arg GH_SHA256="" when overriding GH_VERSION
+# to verify against GitHub CLI's official checksums.txt instead.
+ARG GH_SHA256=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+      binutils \
+      build-essential \
+      ca-certificates \
+      ccache \
+      curl \
+      g++-12 \
+      gcc-12 \
+      git \
+      ninja-build \
+      patchelf \
+      pkg-config \
+      python3 \
+      tar \
+      xz-utils && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" \
+      -o "/tmp/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" && \
+    if [[ -n "${CMAKE_SHA256}" ]]; then \
+      echo "${CMAKE_SHA256}  /tmp/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | sha256sum -c -; \
+    else \
+      curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-SHA-256.txt" \
+        -o /tmp/cmake-sha256.txt && \
+      (cd /tmp && grep "cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz$" cmake-sha256.txt | sha256sum -c -); \
+    fi && \
+    tar -xzf "/tmp/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" --strip-components=1 -C /usr/local && \
+    rm -f "/tmp/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" /tmp/cmake-sha256.txt && \
+    curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
+      -o "/tmp/gh_${GH_VERSION}_linux_amd64.tar.gz" && \
+    if [[ -n "${GH_SHA256}" ]]; then \
+      echo "${GH_SHA256}  /tmp/gh_${GH_VERSION}_linux_amd64.tar.gz" | sha256sum -c -; \
+    else \
+      curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_checksums.txt" \
+        -o /tmp/gh-sha256.txt && \
+      (cd /tmp && grep "gh_${GH_VERSION}_linux_amd64.tar.gz$" gh-sha256.txt | sha256sum -c -); \
+    fi && \
+    tar -xzf "/tmp/gh_${GH_VERSION}_linux_amd64.tar.gz" --strip-components=1 -C /usr/local "gh_${GH_VERSION}_linux_amd64/bin/gh" && \
+    rm -f "/tmp/gh_${GH_VERSION}_linux_amd64.tar.gz" /tmp/gh-sha256.txt && \
+    cmake --version && \
+    ninja --version && \
+    ccache --version && \
+    gcc-12 --version && \
+    g++-12 --version && \
+    nvcc --version && \
+    gh --version
+
+# Mount a persistent SSD host volume at /ccache (e.g. /var/cache/polystrata-ccache:/ccache)
+# so clean CMake build directories reuse compiled CUDA/C++ objects across releases.
+# Set CCACHE_BASEDIR per job to the runner checkout path (e.g. ${{ github.workspace }}).
+ENV CC=gcc-12 \
+    CXX=g++-12 \
+    CUDAHOSTCXX=g++-12 \
+    CCACHE_DIR=/ccache \
+    CCACHE_MAXSIZE=30G \
+    CCACHE_COMPRESS=1 \
+    CCACHE_COMPRESSLEVEL=4 \
+    CCACHE_NOHASHDIR=1 \
+    CMAKE_GENERATOR=Ninja
+
+RUN mkdir -p /ccache /workspace && chmod 0777 /ccache /workspace
+
+WORKDIR /workspace
