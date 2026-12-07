@@ -502,6 +502,7 @@ version made it the default.
 | `STRATA_QUANT_NVFP4_X4` | on / off | NVIDIA and AMD | - | [inkling.md](models/inkling.md) |
 | `STRATA_QUANT_ROWS4` | on / off | NVIDIA and AMD | - | - |
 | `STRATA_QWEN4_KERNEL_TABLES` | on / off | NVIDIA | - | [qwen4.md](models/qwen4.md) |
+| `STRATA_QWEN4_PLE_AHEAD` | on / off | NVIDIA and AMD | - | [qwen4.md](models/qwen4.md) |
 | `STRATA_RDNA_KQ_ALL` | on / off | NVIDIA and AMD | v0.2.19 | - |
 | `STRATA_REMOTE_SPIN` | on / off | NVIDIA, AMD, Intel Arc | v0.2.16 | - |
 | `STRATA_RESIDENT_PIN` | on / off | NVIDIA and AMD, Intel Arc | v0.2.16 | [DETAILS.md](DETAILS.md), [TROUBLESHOOTING.md](TROUBLESHOOTING.md), [UNSLOTH_Q4.md](UNSLOTH_Q4.md) |

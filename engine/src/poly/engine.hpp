@@ -663,6 +663,9 @@ protected:
     virtual void reset_call() {}
     /// Optional host hook called in run() and step() after r_ (and at_) upload, before any layer or CUDA Graph launch.
     virtual void begin_step(const int32_t* tokens, int n) { (void) tokens; (void) n; }
+    /// A read's tokens, all of them, before its first call (read(), one sequence at pos_): an architecture may start
+    /// fetching what the calls will need of them.
+    virtual void read_begins(const int32_t* tokens, int n) { (void) tokens; (void) n; }
     /// Optional hook called by copy_seq() to duplicate any architecture-private per-sequence host state.
     virtual void on_copy_seq(int from, int to) { (void) from; (void) to; }
     /// Optional architecture lifecycle hooks (no-op by default; used by opt-in BasinKV).

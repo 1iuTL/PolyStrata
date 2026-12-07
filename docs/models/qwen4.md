@@ -82,6 +82,14 @@ cache. A prompt's rows then come from the SSD while it is read: on a Windows PC 
 about 3.4 times slower than with the map (PR #440's report), so it is not the default. Apple Silicon always keeps the
 map (its gathers need no copy at all).
 
+With `--ple-direct` the reader also reads ahead on Linux (`STRATA_QWEN4_PLE_AHEAD=0` turns it off; on Windows it is
+off by default and `STRATA_QWEN4_PLE_AHEAD=1` turns it on): a verify window's rows are asked for while its guesses are
+drafted, and a prompt's rows in chunks of 1,024 tokens up to 4,096 tokens ahead of the call being read. On an RTX 4060
+Laptop 8 GB with an RS1D0TSSD710 SSD and UD-IQ4_XS, `--kv q8_0`, decode went from 82.88 ± 2.86 to 86.05 ± 1.00
+tokens/s (6 interleaved runs, 500 tokens) and a 6,000-token prompt from 1,088.7 to 1,138.7 tokens/s (frozen experts),
+the same tokens. The reader's reads run on `STRATA_IO_THREADS` threads (16 by default on Linux); 64 read a long prompt
+at 1,012.8 tokens/s against 977.8 with 16 on that SSD.
+
 | Size | Download (GB) | Routed experts (GB) | Dense weights (GB) | PLE table (GB) | Estimated RAM floor (GB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | **UD-IQ2_XS** | 24.5 | 10.18 | 2.27 | 11.52 (IQ4_NL) | 16 |
