@@ -11316,6 +11316,41 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_GDN_PAIR",
+   "backends": [
+    "hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/poly/kernels.cu",
+     "line": 5655,
+     "backend": "hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "on",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/models/qwen4.md:236"
+   ],
+   "first_commit": "48892ffa55",
+   "first_date": "2026-12-07",
+   "since": null,
+   "last_commit": "48892ffa55",
+   "last_date": "2026-12-07",
+   "status": "default",
+   "owner": "poly/hip",
+   "note": "HIP prompt GDN state scan runs two columns per wave (8 per block), bitwise identical to the one-column kernel; =0 restores the one-column kernel (engine/src/poly/kernels.cu)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_GDN_PARITY_TRACE",
    "backends": [
     "cuda-hip"
