@@ -192,7 +192,9 @@ __device__ __forceinline__ void i8m_cp_wait() {
 #define I8M_WMMA 0
 #define I8M_DOT4 1
 #elif defined(__HIPCC__) && (defined(__gfx1030__) || defined(__gfx1031__) || defined(__gfx1032__) || defined(__gfx1033__) || \
-                             defined(__gfx1034__) || defined(__gfx1035__) || defined(__gfx1036__))
+                             defined(__gfx1034__) || defined(__gfx1035__) || defined(__gfx1036__) || defined(__gfx1010__))
+// gfx1010 (RDNA1) has no dot instructions: its __dp4a is the SDWA sequence (hip_compat/intrinsics.hpp, change 1 of
+// STRATA_AMD_COMMUNITY_TUNING), and the host takes this body for it while that switch is on (i8m_card())
 #define I8M_DOT4 1
 #else
 #define I8M_DOT4 0
@@ -1276,6 +1278,16 @@ std::atomic<bool> i8m_turing{false};
 
 // the current card: int8 tensor cores in the code it runs (Ampere's, or Turing's when asked), and the shared memory
 // it gives a block
+#if defined(__HIPCC__)
+// gfx1010 (RX 5700 / 5700 XT): a prompt's quantized products on RDNA2's dot4 body, in place of dequantizing each matrix
+// to halves for a rocBLAS product (a dequantize and a GEMM launch an expert).  RX 5700 XT, Windows 11, Qwen4-35B-A3B
+// UD-IQ4_XS, a 6,000-token prompt: 206 -> 451 tokens/s.  With STRATA_AMD_COMMUNITY_TUNING (whose change 1 is the SDWA
+// dot product this body runs on); STRATA_PF_I8MMA=0 keeps the halves, as on every card.
+static bool i8m_gfx1010(const char* gcn) {
+    return strata::amd_community::tuning_on() && strata::kernels::gfx_arch_is(gcn, "gfx1010");
+}
+#endif
+
 I8mCard i8m_card() {
     static I8mCard known[64];
     static std::mutex mu;
@@ -1284,15 +1296,15 @@ I8mCard i8m_card() {
     if (off || cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) return I8mCard{};
     std::lock_guard<std::mutex> lock(mu);
 #if defined(__HIPCC__)
-    // HIP: RDNA3's and RDNA4's matrix cores (i8m_wmma), arch 1100 or 1200, and RDNA2's dot4 (I8M_DOT4), arch 1030; any
-    // other AMD card has no pass of the kernel
+    // HIP: RDNA3's and RDNA4's matrix cores (i8m_wmma), arch 1100 or 1200, and RDNA2's dot4 (I8M_DOT4), arch 1030, which
+    // gfx1010 takes too (i8m_gfx1010()); any other AMD card has no pass of the kernel
     if (!known[dev].read) {
         I8mCard c;
         c.read = true;
         cudaDeviceProp p;
         if (cudaGetDeviceProperties(&p, dev) == cudaSuccess) {
             c.arch = gfx_arch_is_gfx12_wmma(p.gcnArchName) ? 1200 : gfx_arch_is_gfx11_wmma(p.gcnArchName) ? 1100
-                   : gfx_arch_is_rdna2(p.gcnArchName) ? 1030 : 0;
+                   : gfx_arch_is_rdna2(p.gcnArchName) || i8m_gfx1010(p.gcnArchName) ? 1030 : 0;
             c.shared = (size_t) p.sharedMemPerBlock;
             c.shared_sm = (size_t) p.maxSharedMemoryPerMultiProcessor;
         }
