@@ -49,6 +49,8 @@
 #endif
 #include <windows.h>
 #undef far   // a word of this file's
+#elif defined(__linux__)
+#include <sys/prctl.h>
 #endif
 
 #include "strata/core/vision_shm.hpp"
@@ -2687,6 +2689,9 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (const char* v = std::getenv("STRATA_BATCH_MTP"); v && std::string(v) == "1") o.batch_mtp = true;
+#if defined(__linux__) && defined(PR_SET_PTRACER) && defined(PR_SET_PTRACER_ANY)
+    if (want_trace_events) (void) prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+#endif
     // --check-batch: K sequences growing together would take VRAM from the expert cache that the single runs had,
     // and an expert moved to the CPU rounds differently (issue 55).  Their attention rows get VRAM at load instead.
     // The cache moves between prompts too, --expert-swaps 0 or not: it takes a prompt's buffers between reads
