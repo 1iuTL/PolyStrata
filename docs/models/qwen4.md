@@ -103,6 +103,32 @@ Optional helper files (all pinned and SHA-256 verified):
   [RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) commit
   `cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7`.
 
+## GSQ-RCO builds (--family qwen4-gsq)
+
+[ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) publishes the
+same model in 2-3 bit builds (commit `59927ab1c064e8e822557d052bc92023ec7e26c3`, every file pinned by size and
+SHA-256). Each size is **one file** plus a Q8_0 n-gram table that every size uses. The table is in the repository's
+`ngram/` folder and is the same file as Unsloth's `UD-Q6_K_XL` / `UD-Q8_K_XL` shard 2 (one SHA-256), so setup keeps it
+on the disk once, as `<build>-00002-of-00002.gguf` -- the second file `strata-poly` looks for beside shard 1 -- and
+links it into each size's folder from whichever Qwen4 tier already has it. A first download of it (21,760,487,616
+bytes) comes from `ngram/`. The BF16 table (40,960,917,696 bytes) is pinned but never downloaded.
+
+| Size | File (GB) | Download with the table (GB) | Routed experts (GB) | Dense + embed (GB) | Estimated RAM floor (GB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **IQ2_S** | 13.39 | 35.1 | 10.08 | 3.30 | 16 |
+| **Q2_K_XL** | 14.46 | 36.2 | 11.08 | 3.37 | 20 |
+| **IQ3_XXS** (recommended) | 15.54 | 37.3 | 12.11 | 3.42 | 24 |
+| **IQ3_S** | 16.61 | 38.4 | 13.12 | 3.48 | 32 |
+
+The GPU holds the routed experts it has room for (10.1-13.1 GB at the four sizes) and the rest comes from RAM, so the
+sizes fit 8 GB cards with partial offloading and get faster as VRAM grows. The table stays in RAM beside the OS, as with
+every Qwen4 size. Each build carries its MTP layer inside shard 1 (`blk.40`, `nextn_predict_layers = 1`), so drafting is
+on by default with no extra download; `--drafter dflash2` still works. `IQ2_S`, `Q2_K_XL`, `IQ3_XXS` and `IQ3_S` are
+the IQ2_S / IQ3_XXS / IQ3_S types `strata-poly` dequantizes natively, so no engine change was needed. The model card's
+measured task averages: IQ2_S 95.3%, Q2_K_XL 96.0%, IQ3_XXS 100.2%, IQ3_S 98.4% of the BF16 model.
+
+    python terminal/setup.py --family qwen4-gsq --model IQ3_XXS --yes --no-start
+
 ## Tokenizer, thinking and API behavior
 
 - **Tokenizer (`tokenizer.ggml.pre = "qwen4"`):** 248,320-token tiktoken vocabulary (`ignore_merges = true`). Setup
