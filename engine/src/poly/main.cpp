@@ -2258,6 +2258,9 @@ void usage() {
 #endif
     std::fprintf(stderr,
                  "usage: strata-poly --model FILE.gguf (--serve | --tokens ID,ID,... [--max-new N])\n"
+                 "  --shard PATH           further GGUF file of the model, repeatable: a renamed or\n"
+                 "                         metadata-stripped split the loader cannot derive from the\n"
+                 "                         split metadata (each named file is opened as a shard)\n"
                  "  --max-context N        tokens the attention caches hold (default 8192)\n"
                  "  --threads N            CPU threads for the experts that are not in VRAM (default: 70%% of the usable\n"
                  "                         CPUs; all of them in a container with a CPU quota)\n"
@@ -2514,6 +2517,7 @@ int main(int argc, char** argv) {
             return argv[++i];
         };
         if (a == "--model") o.model = val();
+        else if (a == "--shard") o.shards.push_back(val());
         else if (a == "--serve") want_serve = true;
 #if defined(STRATA_GPU_METAL)
         else if (a == "--metal-optimize") o.metal_optimize = true;

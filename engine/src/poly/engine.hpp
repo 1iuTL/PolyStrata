@@ -68,6 +68,8 @@ struct Options {
     bool metal_balanced = true;
 #endif
     std::string model;
+    std::vector<std::string> shards;  ///< --shard PATH (repeatable): further GGUF files of the
+                                      ///< model, for renamed or metadata-stripped splits
     int max_context = 8192;
     int threads = 0;              ///< 0: the CPUs this process may use
     std::string pin_workers;      ///< the CPU threads' CPUs: "" or "off" none (the system places them), "auto"
