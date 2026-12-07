@@ -38,6 +38,7 @@
 namespace strata {
 struct TensorInfo;
 struct MetaValue;
+class GgufFile;
 }
 
 namespace strata::poly {
@@ -137,6 +138,8 @@ struct Options {
     bool ple_direct = false;      ///< --ple-direct (opt-in, not Metal): a qwen4exp PLE n-gram table read row by row from
                                   ///< disk through the Direct row reader (the Flash Next engine's own); by default the
                                   ///< table is mapped on host, as before
+    std::string ple_gguf;         ///< --ple-gguf PATH (opt-in, qwen4exp): take per_layer_token_embd.weight from this
+                                  ///< GGUF instead of the model's shards (format and width read from the file)
     bool freeze_experts = false;  ///< the experts' split held still for the whole run, as STRATA_FREEZE_EXPERTS=1
 #if defined(STRATA_GPU_METAL)
     KvFmt kv_format = KvFmt::kAuto;   ///< Q8 for compatible Qwen35MoE geometry, otherwise fp16
@@ -274,7 +277,7 @@ int most_likely(const float* logits, int n);
 /// Prevents stale incremental objects compiled against an older engine.hpp from silently linking with shifted
 /// Options/Engine fields or wrong vtable slots (issues #439, #448, #492).
 /// Bump kPolyEngineAbiRev whenever virtual methods on Engine or same-size fields in Options/Engine are reordered.
-constexpr uint32_t kPolyEngineAbiRev = 4;
+constexpr uint32_t kPolyEngineAbiRev = 5;
 
 struct PolyOptionsAbiLayout {
     size_t opt_size;
@@ -723,6 +726,9 @@ protected:
     /// Bytes of the model's files the architecture reads straight from disk, with no page cache (Qwen4's PLE n-gram
     /// table through the Direct reader): they are not RAM the files need, which fill_expert_cache()'s reserve counts.
     virtual size_t direct_file_bytes() const { return 0; }
+    /// Bytes of external architecture-owned files outside gg_/dg_ (e.g. Qwen4's --ple-gguf), so fill_expert_cache()
+    /// accounts for them in RAM-tightness checks.
+    virtual size_t extra_file_bytes() const { return 0; }
     /// follow(): the tokens over which an expert's recent uses halve (kSwapHalf for every family but Inkling 2).
     virtual int swap_half() const;
     /// Options::expert_swaps when it is not given (-1): the uploads on their way into the cache at a time.

@@ -2323,6 +2323,8 @@ void usage() {
                  "  --ple-direct           opt-in: read a qwen4exp PLE n-gram table's rows straight from disk through the\n"
                  "                         Direct n-gram row reader the Flash Next engine uses (unbuffered reads, a ~100 MB\n"
                  "                         row cache, SSD keep-alive) in place of a host map of its file; not on Metal\n"
+                 "  --ple-gguf PATH        opt-in: take a qwen4exp PLE n-gram table (per_layer_token_embd.weight) from\n"
+                 "                         this GGUF instead of the model shards (format and width read from the file)\n"
                  "  --kv fmt               the K and V attention caches' format, opt-in: fp16 (default,\n"
                  "                         unchanged); q8_0 (ggml Q8_0 blocks: half the KV VRAM, slightly\n"
                  "                         different answers; qwen35moe's, kolibri1's, Flint's and Inkling 2's,\n"
@@ -2575,6 +2577,7 @@ int main(int argc, char** argv) {
             o.basinkv_beta = x;
         }
         else if (a == "--ple-direct") o.ple_direct = true;
+        else if (a == "--ple-gguf") o.ple_gguf = val();
         else if (a == "--kv") {
             const std::string fmt = val();
             if (fmt == "fp16") o.kv_format = KvFmt::kFp16;

@@ -2578,12 +2578,14 @@ template void verify_poly_engine_abi<sizeof(Options), sizeof(Layer), sizeof(Stat
 
 // The engine for a model file: its general.architecture says which.
 std::unique_ptr<Engine> Engine::open(const Options& o) {
-    const Shards file(o.model, o.shards);
+    const Shards file(o.model, o.shards, !o.ple_gguf.empty());
     const MetaValue* arch = file.get("general.architecture");
     const std::string name = arch ? arch->s : std::string();
     // Clover is a qwen35moe model trained to also guess a block of tokens at once (Qwen35)
     const bool qwen35 = name == "qwen35moe" || name == "clover_moe";
     const bool qwen4 = name == "qwen4exp";
+    if (!o.ple_gguf.empty() && !qwen4)
+        throw std::runtime_error("--ple-gguf is supported only for qwen4exp; this is a '" + name + "' model");
     if (o.kv_format == KvFmt::kQ8_0 && !qwen35 && !qwen4 && name != "kolibri1" && name != "flint" && name != "lfm2moe" &&
         name != "laguna" && name != "inkling2_loop" &&
         name != "inkling2")
@@ -2942,7 +2944,7 @@ void Engine::fill_expert_cache() {
     size_t free_b = 0, total_b = 0;
     ck(cudaMemGetInfo(&free_b, &total_b), "cudaMemGetInfo");
     // (not what the architecture reads from its file with no page cache, direct_file_bytes(): it takes no RAM)
-    const size_t all_files = gg_->bytes() + (dg_ ? dg_->bytes() : 0);
+    const size_t all_files = gg_->bytes() + (dg_ ? dg_->bytes() : 0) + extra_file_bytes();
     const size_t ram = ram_available(), files = all_files - std::min(all_files, direct_file_bytes());
     ram_tight_ = ram > 0 && files + (5ULL << 30) > ram;
     // 256 MiB at least, whatever was asked: the launches recorded later take theirs out of the reserve (mind_vram())
@@ -4257,7 +4259,7 @@ void Engine::load(const Options& o) {
     if (requested_stream_stage)
         std::fprintf(stderr, "strata-poly: STRATA_POLY_STREAM_STAGE: %s\n",
                      stream_stage_ ? "streaming CPU stores for expert staging" : "unsupported CPU build; stock copies");
-    gg_ = std::make_unique<Shards>(opt_.model, opt_.shards);
+    gg_ = std::make_unique<Shards>(opt_.model, opt_.shards, !opt_.ple_gguf.empty());
     const auto is_external_draft = [](const std::string& p) {
         auto ends_ci = [&](const char* suf) {
             const size_t sl = std::strlen(suf);
@@ -4290,6 +4292,8 @@ void Engine::load(const Options& o) {
         const bool is_qwen4 = ga && ga->s == "qwen4exp";
         if ((!opt_.draft_vocab_file.empty() || opt_.draft_head_q4) && !is_qwen4)
             throw std::runtime_error("--draft-vocab-file and --draft-head-q4 are supported only for qwen4exp");
+        if (!opt_.ple_gguf.empty() && !is_qwen4)
+            throw std::runtime_error("--ple-gguf is supported only for qwen4exp");
     }
 #if defined(STRATA_GPU_METAL)
     std::fprintf(stderr, "strata-poly: Metal optimize=%s memory=%s kv=%s\n",

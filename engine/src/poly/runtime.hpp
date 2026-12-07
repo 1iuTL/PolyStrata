@@ -241,7 +241,8 @@ inline std::vector<float> clamp_limits(const MetaValue* v, int n_layer) {
 // metadata, and a tensor is in the file that lists it.
 class Shards {
 public:
-    explicit Shards(const std::string& path, const std::vector<std::string>& extras = {}) {
+    explicit Shards(const std::string& path, const std::vector<std::string>& extras = {},
+                    bool allow_missing_tail = false) {
         files_.push_back(std::make_unique<GgufFile>(path));
         paths_.push_back(path);
         // --shard PATH (repeatable): renamed or metadata-stripped splits name their
@@ -262,14 +263,23 @@ public:
                 char tail[40];
                 std::snprintf(tail, sizeof(tail), "-00001-of-%05d.gguf", n);
                 const size_t len = std::strlen(tail);
-                if (path.size() < len || path.compare(path.size() - len, len, tail) != 0)
-                    throw std::runtime_error(path + " is the first of " + std::to_string(n) +
-                                             " files, and the others are found by its name: it must end in " + tail);
-                const std::string base = path.substr(0, path.size() - len);
-                for (int i = 2; i <= n; ++i) {
-                    std::snprintf(tail, sizeof(tail), "-%05d-of-%05d.gguf", i, n);
-                    files_.push_back(std::make_unique<GgufFile>(base + tail));
-                    paths_.push_back(base + tail);
+                if (path.size() < len || path.compare(path.size() - len, len, tail) != 0) {
+                    if (!(allow_missing_tail && n == 2))
+                        throw std::runtime_error(path + " is the first of " + std::to_string(n) +
+                                                 " files, and the others are found by its name: it must end in " + tail);
+                } else {
+                    const std::string base = path.substr(0, path.size() - len);
+                    for (int i = 2; i <= n; ++i) {
+                        std::snprintf(tail, sizeof(tail), "-%05d-of-%05d.gguf", i, n);
+                        const std::string cand = base + tail;
+                        if (allow_missing_tail && i == n) {
+                            std::FILE* probe = std::fopen(cand.c_str(), "rb");
+                            if (!probe) continue;
+                            std::fclose(probe);
+                        }
+                        files_.push_back(std::make_unique<GgufFile>(cand));
+                        paths_.push_back(cand);
+                    }
                 }
             }
         }
@@ -320,14 +330,15 @@ public:
     void each(F&& f) const {
         for (const auto& w : where_) f(*w.second.t);
     }
-    /// A tensor's byte count, after checking that its file holds that much.
-    size_t payload(const TensorInfo& t) const {
-        const GgufFile& g = *where_.at(t.name).file;
+    /// A tensor's byte count in a given GgufFile, after checking that the file holds that much.
+    static size_t tensor_payload(const GgufFile& g, const TensorInfo& t) {
         const uint64_t bytes = tensor_payload_bytes(t), room = g.file_size() - g.data_start();
         if (bytes == 0 || t.offset > room || bytes > room - t.offset)
             throw std::runtime_error("tensor " + t.name + " " + shape_of(t) + " does not fit its file");
         return (size_t) bytes;
     }
+    /// A tensor's byte count, after checking that its file holds that much.
+    size_t payload(const TensorInfo& t) const { return tensor_payload(*where_.at(t.name).file, t); }
 
 private:
     struct Where {
