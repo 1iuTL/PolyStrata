@@ -9,6 +9,7 @@
 // Builds tiny synthetic GGUF v3 files in a temporary directory and deletes them on exit; no model downloads needed.
 // Exit 0: all checks passed; 77: no GPU device available.
 #include "engine.hpp"
+#include "runtime.hpp"
 #include "fattn.hpp"
 #include "qwen4_kernels.hpp"
 #include "qwen4_kv_nvfp4.hpp"
@@ -1594,6 +1595,92 @@ int main() {
             o2.draft_head_q4 = false;
             o2.draft_vocab_file = vocab_cur.string();
             expect_reject(o2, "supported only for qwen4exp", "poly.12: reject --draft-vocab-file on non-qwen4exp");
+        }
+    }
+
+    // ---- #554: copy_rows_2d / copy_rows_2d_staged_1d parity (ROCm/clr#301 VMM-safe 2D row copies) ----
+    {
+        // 1. Qwen4 idx_pool geometry: r=4, key_b=512, n=1074 rows (>512 KiB VMM piece size from #554 repro)
+        constexpr size_t kWidth = 512, kR = 4, kRows = 1074;
+        constexpr size_t kHostPitch = kR * kWidth;
+        std::vector<uint8_t> h_src(kRows * kHostPitch, 0xCC);
+        for (size_t i = 0; i < kRows; ++i) {
+            for (size_t b = 0; b < kWidth; ++b) {
+                h_src[i * kHostPitch + b] = static_cast<uint8_t>((i * 131 + b * 17 + 5) & 0xFF);
+            }
+        }
+        void* d_contig = nullptr;
+        ck(cudaMalloc(&d_contig, kRows * kWidth), "#554 malloc contig");
+        try {
+            // H2D strided host -> contiguous device via staged 1D with small 64 KiB cap (forces multi-chunk)
+            copy_rows_2d_staged_1d(d_contig, kWidth, h_src.data(), kHostPitch, kWidth, kRows,
+                                   cudaMemcpyHostToDevice, "#554 staged h2d", /*stage_max=*/65536);
+            // D2H contiguous device -> strided host via native copy_rows_2d and staged 1D (multi-chunk)
+            std::vector<uint8_t> h_dst_native(kRows * kHostPitch, 0x5A);
+            std::vector<uint8_t> h_dst_staged(kRows * kHostPitch, 0x5A);
+            copy_rows_2d(h_dst_native.data(), kHostPitch, d_contig, kWidth, kWidth, kRows,
+                         cudaMemcpyDeviceToHost, "#554 native d2h");
+            copy_rows_2d_staged_1d(h_dst_staged.data(), kHostPitch, d_contig, kWidth, kWidth, kRows,
+                                   cudaMemcpyDeviceToHost, "#554 staged d2h", /*stage_max=*/65536);
+            bool idx_ok = (h_dst_native == h_dst_staged);
+            for (size_t i = 0; idx_ok && i < kRows; ++i) {
+                for (size_t b = 0; b < kWidth; ++b) {
+                    if (h_dst_staged[i * kHostPitch + b] != h_src[i * kHostPitch + b]) { idx_ok = false; break; }
+                }
+                for (size_t b = kWidth; idx_ok && b < kHostPitch; ++b) {
+                    if (h_dst_staged[i * kHostPitch + b] != 0x5A) { idx_ok = false; break; }
+                }
+            }
+            expect(idx_ok, "#554: idx_pool (1074x512, host stride 2048) staged 1D H2D/D2H matches native 2D & keeps padding");
+
+            // 2. Interleaved device KV geometry (spitch/dpitch > width): never corrupt inter-row bytes on H2D
+            constexpr size_t kKvWidth = 256, kKvDevPitch = 768, kKvRows = 300;
+            void* d_strided = nullptr;
+            ck(cudaMalloc(&d_strided, kKvRows * kKvDevPitch), "#554 malloc strided");
+            try {
+                std::vector<uint8_t> d_init(kKvRows * kKvDevPitch, 0xA5);
+                ck(cudaMemcpy(d_strided, d_init.data(), d_init.size(), cudaMemcpyHostToDevice), "#554 init strided");
+                std::vector<uint8_t> h_kv_in(kKvRows * kKvWidth);
+                for (size_t i = 0; i < h_kv_in.size(); ++i) h_kv_in[i] = static_cast<uint8_t>((i * 29 + 3) & 0xFF);
+                copy_rows_2d_staged_1d(d_strided, kKvDevPitch, h_kv_in.data(), kKvWidth, kKvWidth, kKvRows,
+                                       cudaMemcpyHostToDevice, "#554 strided dev h2d", /*stage_max=*/32768);
+                // Verify device inter-row bytes remained untouched (0xA5)
+                std::vector<uint8_t> d_readback(kKvRows * kKvDevPitch, 0);
+                ck(cudaMemcpy(d_readback.data(), d_strided, d_readback.size(), cudaMemcpyDeviceToHost), "#554 readback");
+                bool pad_intact = true;
+                for (size_t i = 0; pad_intact && i < kKvRows; ++i) {
+                    for (size_t b = 0; b < kKvWidth; ++b) {
+                        if (d_readback[i * kKvDevPitch + b] != h_kv_in[i * kKvWidth + b]) { pad_intact = false; break; }
+                    }
+                    for (size_t b = kKvWidth; pad_intact && b < kKvDevPitch; ++b) {
+                        if (d_readback[i * kKvDevPitch + b] != 0xA5) { pad_intact = false; break; }
+                    }
+                }
+                expect(pad_intact, "#554: strided-device H2D writes exact rows and leaves interleaved layer bytes untouched");
+
+                // D2H from strided device via staged 1D (multi-chunk) vs native copy_rows_2d
+                std::vector<uint8_t> h_kv_out_native(kKvRows * kKvWidth, 0);
+                std::vector<uint8_t> h_kv_out_staged(kKvRows * kKvWidth, 0);
+                copy_rows_2d(h_kv_out_native.data(), kKvWidth, d_strided, kKvDevPitch, kKvWidth, kKvRows,
+                             cudaMemcpyDeviceToHost, "#554 strided dev native d2h");
+                copy_rows_2d_staged_1d(h_kv_out_staged.data(), kKvWidth, d_strided, kKvDevPitch, kKvWidth, kKvRows,
+                                       cudaMemcpyDeviceToHost, "#554 strided dev staged d2h", /*stage_max=*/32768);
+                expect(h_kv_out_staged == h_kv_in && h_kv_out_native == h_kv_in,
+                       "#554: strided-device D2H staged 1D matches native 2D and original rows");
+
+                // 3. Zero-row / zero-width no-op edge cases
+                copy_rows_2d(nullptr, kHostPitch, nullptr, kWidth, kWidth, 0, cudaMemcpyDeviceToHost, "#554 noop n=0");
+                copy_rows_2d_staged_1d(nullptr, kHostPitch, nullptr, kWidth, 0, kRows, cudaMemcpyHostToDevice, "#554 noop w=0");
+                expect(true, "#554: copy_rows_2d zero-size edge cases are safe no-ops");
+                cudaFree(d_strided);
+            } catch (...) {
+                cudaFree(d_strided);
+                throw;
+            }
+            cudaFree(d_contig);
+        } catch (...) {
+            cudaFree(d_contig);
+            throw;
         }
     }
 
