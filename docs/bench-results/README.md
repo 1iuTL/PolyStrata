@@ -4,7 +4,7 @@ Raw results and short reports from measurement runs, one folder per run, named b
 the PolyStrata version, hardware and method of its own day, and none is a statement about a later release. Current numbers are in the
 [docs](../README.md) and the [README](../../README.md); how to measure is in [BENCHMARK_PROTOCOL.md](../BENCHMARK_PROTOCOL.md).
 
-This page is built by `python tools/bench_results_index.py` (`--check` fails when a folder is missing from it). 215 folders and 3 loose files, 3947 files in all.
+This page is built by `python tools/bench_results_index.py` (`--check` fails when a folder is missing from it). 216 folders and 3 loose files, 3948 files in all.
 
 
 ## 2026-09
@@ -241,6 +241,7 @@ This page is built by `python tools/bench_results_index.py` (`--check` fails whe
 | [2026-12-06-community-rtx-4070-qwen4-35b-a3b-ud-iq4-xs-poly11](2026-12-06-community-rtx-4070-qwen4-35b-a3b-ud-iq4-xs-poly11/) | Community benchmark on RTX 4070 12 GB: Qwen4-35B-A3B UD-IQ4_XS, PolyStrata poly.10 vs poly.11 | 20 |
 | [2026-12-06-rtx3060-poly11-cuda](2026-12-06-rtx3060-poly11-cuda/) | Community benchmark on NVIDIA GeForce RTX 3060 | 52 |
 | [2026-12-06-rx6700xt-poly11-hip](2026-12-06-rx6700xt-poly11-hip/) | Community benchmark on AMD Radeon RX 6700 XT | 145 |
+| [2026-12-07-community-qwen4-iq2-s-gfx1102](2026-12-07-community-qwen4-iq2-s-gfx1102/) | Community benchmark: Qwen4-35B-A3B GSQ-RCO IQ2_S on RX 7600 XT 16 GB (gfx1102) | 1 |
 
 ## Loose files
 
