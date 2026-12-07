@@ -265,3 +265,21 @@ three runs each, the same tokens in every run): 1,040 tokens/s with `--stage-rin
 `--stage-ring 1 --stage-next 1`, where the row tables of a prompt call go to the card by a kernel
 (`STRATA_QWEN4_KERNEL_TABLES`, on by default); without that, the tables' own copy waits behind the next layer's
 experts and `--stage-next` stays off. A 6,000-token prompt (six calls) reads as with the ring alone.
+
+## Long prompts: the sparse-attention indexer
+
+Past 2,048 tokens every attention layer scores each prompt token against every pooled 4-token block before it (the
+QSA indexer) and keeps the best 512 blocks. That work grows with the square of the prompt: at 158K tokens it was the
+largest single cost of a prompt. Two kernels, on by default, give the same scores and the same selection, bit for bit
+(`poly_qwen4_test`: `qsa_score_bits`, `qsa_topk_bits`): the scoring kernel takes 32 tokens against 64 blocks from
+shared memory at a time instead of reading every block once a token, and the top-k reads its scores coalesced.
+`STRATA_QSA_TILED=0` keeps the kernels before them. Measured with a 157,755-token prompt (UD-IQ4_XS, `--kv q8_0`,
+`--vram-pool`, 16 tokens generated, the same tokens either way):
+
+| Card | Indexer score + top-k before | after | Prompt before | after |
+|---|---|---|---|---|
+| RTX 4060 (8 GB, Linux, CUDA) | 42.7 s | 18.1 s | 1,085.7 tok/s | 1,309.2 tok/s (+20.6%) |
+| RX 5700 XT (8 GB, Windows, HIP) | 104.3 s | 30.4 s | 462.6 tok/s | 589.5 tok/s (+27.4%) |
+
+The times are by the host's clock after a synchronize at each step (`STRATA_Q4_KTIME=3`, a test build), so the prompt
+speeds are a little below a normal run's. Prompts under 2,048 tokens do not use the indexer and are unchanged.

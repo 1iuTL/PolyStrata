@@ -42461,6 +42461,36 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_QSA_TILED",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/poly/qwen4.cu",
+     "line": 2167,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "on",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/models/qwen4.md:255"
+   ],
+   "status": "rollback",
+   "owner": "poly",
+   "note": "Qwen4 (qwen4exp) long-prompt QSA indexer scoring (q4_qsa_score_tiled_kernel, 32x64 shared-memory tiles) and coalesced radix top-k (q4_qsa_topk_coal_kernel). Bit-identical to the prior kernels (poly_qwen4_test: qsa_score_bits, qsa_topk_bits). Default on; =0 restores the warp-per-block scoring and per-thread-range top-k kernels (engine/src/poly/qwen4.cu)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_QSA_WARP",
    "backends": [
     "cuda-hip",
